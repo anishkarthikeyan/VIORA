@@ -15,7 +15,7 @@ package com.viora.app.core.accessibility
  * heuristic ("bank", "pay", "upi", "wallet") that catches most banking apps
  * without hand-enumerating every one. This is an approximation, not a guarantee:
  * a bank app whose package name matches neither the allowlist nor a keyword will
- * be skipped. See VIORA_PHASE_5_PROACTIVE_PROTECTION.md limitations.
+ * be skipped. See README.md §11 (limitations).
  */
 object AccessibilityRelevanceFilter {
 

@@ -5,6 +5,17 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Viora runs fully offline. ML Kit's bundled models need no network, but its
+         usage-logging transport (com.google.android.datatransport:transport-backend-cct)
+         merges INTERNET + ACCESS_NETWORK_STATE into the final APK. Strip both so the
+         shipped app has no network permission at all; ML Kit logging simply no-ops. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
+
     <!-- Camera is used by the scanner feature but the app remains installable on camera-less devices -->
     <uses-feature
         android:name="android.hardware.camera.any"

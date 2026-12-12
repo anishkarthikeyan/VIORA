@@ -18,9 +18,16 @@ sealed interface FusionInput {
     /** Raw visible text captured from the camera scene (OCR). */
     data class SceneText(val result: OcrResult) : FusionInput
 
+    /**
+     * Free-form message text (SMS / WhatsApp / pasted text) that accompanies a
+     * payment link. The payee, amount and UPI ID the MESSAGE claims are merged
+     * into the same "visible" fields as OCR scene text, so the same mismatch
+     * rules compare "what the message says" against "what the link pays".
+     */
+    data class MessageContent(val text: String) : FusionInput
+
     // Future variants, e.g.:
     // data class UrlInspection(...) : FusionInput
-    // data class MessageContent(...) : FusionInput
     // data class ImageMetadata(...) : FusionInput
     // data class AiReasoning(...) : FusionInput
 }

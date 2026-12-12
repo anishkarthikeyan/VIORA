@@ -15,6 +15,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * The app's single Activity and its entry point.
+ *
+ *  - Hosts the whole Compose UI ([VioraNavigation] inside [VioraTheme]).
+ *  - Receives content other apps share to Viora (ACTION_SEND): text goes to
+ *    [sharedText], images to [sharedImage]. Navigation consumes each one and
+ *    sends it through the same analysis pipeline as the in-app buttons.
+ *  - singleTask launch mode (manifest): sharing while Viora is open arrives in
+ *    [onNewIntent] instead of creating a second copy of the app.
+ */
 class MainActivity : ComponentActivity() {
 
     /** Opens the system screen where the user grants Viora overlay permission. */
@@ -75,7 +85,7 @@ class MainActivity : ComponentActivity() {
             null -> Unit // unknown share type — ignore gracefully
 
             else -> {
-                if (intent.type!!.startsWith("image/")) {
+                if (intent.type.orEmpty().startsWith("image/")) {
                     _sharedImage.value = IntentCompat.getParcelableExtra(
                         intent,
                         Intent.EXTRA_STREAM,

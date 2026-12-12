@@ -14,7 +14,6 @@ import com.viora.app.ai.MLGuardianAI
 import com.viora.app.ai.ThreatEngine
 import com.viora.app.ai.ml.LocalThreatClassifier
 import com.viora.app.core.overlay.VioraOverlayService
-import com.viora.app.core.overlay.VioraRiskLevel
 import com.viora.app.core.overlay.VioraWarning
 import com.viora.app.data.history.ThreatHistoryRepositoryImpl
 import com.viora.app.data.history.VioraDatabase
@@ -140,7 +139,7 @@ class VioraAccessibilityService : AccessibilityService() {
                 VioraWarning(
                     title = titleFor(assessment.riskLevel),
                     explanation = assessment.explanation,
-                    riskLevel = assessment.riskLevel.toOverlayRisk()
+                    riskLevel = assessment.riskLevel
                 )
             )
         }.onFailure {
@@ -180,13 +179,6 @@ class VioraAccessibilityService : AccessibilityService() {
         RiskLevel.SUSPICIOUS -> "Potential Scam"
         RiskLevel.DANGEROUS -> "Dangerous Request"
         RiskLevel.SAFE -> "Viora"
-    }
-
-    private fun RiskLevel.toOverlayRisk() = when (this) {
-        RiskLevel.SAFE -> VioraRiskLevel.SAFE
-        RiskLevel.VERIFY -> VioraRiskLevel.VERIFY
-        RiskLevel.SUSPICIOUS -> VioraRiskLevel.SUSPICIOUS
-        RiskLevel.DANGEROUS -> VioraRiskLevel.DANGEROUS
     }
 
     private fun confidenceFor(assessment: com.viora.app.domain.threat.ThreatAssessment): String =

@@ -20,3 +20,8 @@ local.properties
 # Local AI-assistant/IDE-plugin planning scratch (session-local, can contain
 # another developer's local machine paths — never intended to be shared)
 .artifacts/
+
+# Release signing (never commit keys or passwords)
+keystore.properties
+*.jks
+*.keystore

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.viora.app.domain.model.InputType
 import com.viora.app.domain.model.VioraContext
 import com.viora.app.domain.threat.ThreatAssessment
 import com.viora.app.presentation.components.SectionHeader
@@ -92,7 +93,9 @@ fun ResultScreen(
                 Spacer(modifier = Modifier.height(VioraSpacing.lg))
             }
 
-            SecondaryActionButton(text = "Back to Scanner", onClick = onBackClick)
+            // Plain "Back": the Result screen is reached from the scanner, Link / Message
+            // and screenshot paths alike, so naming one of them would be wrong.
+            SecondaryActionButton(text = "Back", onClick = onBackClick)
         }
     }
 }
@@ -214,10 +217,15 @@ private fun Evidence(context: VioraContext?) {
                 fontSize = 14.sp
             )
         } else {
-            EvidenceLine("Visible merchant (screen)", context.visibleMerchant ?: "—")
+            // Where the "visible" side came from: typed/shared text vs. camera/screenshot.
+            val claimSource = when (context.inputType) {
+                InputType.MESSAGE, InputType.TEXT, InputType.URL -> "message"
+                else -> "screen"
+            }
+            EvidenceLine("Visible merchant ($claimSource)", context.visibleMerchant ?: "—")
             EvidenceLine("Payment recipient (QR)", context.upiId ?: "—")
             context.merchantName?.let { EvidenceLine("Merchant name in payload", it) }
-            EvidenceLine("Displayed amount (screen)", context.displayedAmount ?: "—")
+            EvidenceLine("Displayed amount ($claimSource)", context.displayedAmount ?: "—")
             EvidenceLine("Requested amount (payload)", context.amount ?: "—")
         }
     }
@@ -225,11 +233,13 @@ private fun Evidence(context: VioraContext?) {
 
 @Composable
 private fun EvidenceLine(label: String, value: String) {
-    Row(modifier = Modifier.padding(vertical = 3.dp)) {
+    // Label stacked above value: side-by-side squeezed long values (UPI IDs,
+    // merchant names) into a one-word-wide column on small screens.
+    Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Text(
-            text = "$label:  ",
+            text = label,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
         Text(
             text = value,

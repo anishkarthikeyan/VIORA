@@ -18,17 +18,20 @@ import com.viora.app.domain.model.VioraContext
  */
 class ContextFusionEngine {
 
-    fun fuse(inputs: List<FusionInput>): VioraContext {
-        var fused = VioraContext(inputType = InputType.CAMERA, rawContent = "")
-
-        inputs.forEach { input ->
-            fused = when (input) {
+    /**
+     * Pure left fold: start from an empty context and merge each input in order.
+     * Every merge only fills fields that are still empty, so the FIRST source to
+     * provide a fact wins and later sources can never overwrite it. Callers pass
+     * the payload (QR / link) first, then scene or message text.
+     */
+    fun fuse(inputs: List<FusionInput>): VioraContext =
+        inputs.fold(VioraContext(inputType = InputType.CAMERA, rawContent = "")) { fused, input ->
+            when (input) {
                 is FusionInput.Parsed -> mergeParsed(fused, input.context)
                 is FusionInput.SceneText -> mergeSceneText(fused, input.result)
+                is FusionInput.MessageContent -> mergeMessage(fused, input.text)
             }
         }
-        return fused
-    }
 
     /** Merges a structured context (parsed QR/UPI). Fills only still-empty fields. */
     private fun mergeParsed(fused: VioraContext, parsed: VioraContext): VioraContext = fused.copy(
@@ -60,6 +63,42 @@ class ContextFusionEngine {
             visibleUpiId = fused.visibleUpiId ?: upiId
         )
     }
+
+    /**
+     * Merges free-form message text. The message's CLAIMS (payee name, amount,
+     * UPI ID) land in the same "visible" fields as OCR scene text, so the
+     * existing mismatch rules compare "what the message says" against "what the
+     * embedded upi:// link actually pays". Any upi:// link is stripped first so
+     * its own `pn=`/`am=` parameters can never be read back as the claim.
+     */
+    private fun mergeMessage(fused: VioraContext, text: String): VioraContext {
+        if (text.isBlank()) return fused
+
+        val claimText = text.replace(UPI_LINK_REGEX, " ")
+        val lines = claimText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+        return fused.copy(
+            extractedText = fused.extractedText ?: text,
+            visibleMerchant = fused.visibleMerchant ?: messagePayeeFrom(claimText),
+            displayedAmount = fused.displayedAmount ?: displayedAmountFrom(lines),
+            visibleUpiId = fused.visibleUpiId ?: visibleUpiIdFrom(lines)
+        )
+    }
+
+    /**
+     * Payee a message names, e.g. "Pay ₹500 to Ramesh Stores", "payee: Sharma
+     * Electricals". "from" is deliberately NOT a keyword (it names the sender,
+     * e.g. "Message from HDFC Bank"). Only Capitalized word runs after a payee
+     * keyword count — sentences are not lines, so the scene-text "first line"
+     * heuristic would be wrong here. Returns null rather than guessing.
+     */
+    private fun messagePayeeFrom(text: String): String? =
+        MESSAGE_PAYEE_REGEX.findAll(text)
+            .map { it.groupValues[1].trim().trimEnd('.', ',') }
+            .firstOrNull { candidate ->
+                candidate.length >= MIN_MERCHANT_LINE_LENGTH &&
+                    candidate.split(' ').first().lowercase() !in NON_PAYEE_WORDS
+            }
 
     /**
      * First plausible merchant line: contains letters, is not a pure amount and
@@ -111,5 +150,24 @@ class ContextFusionEngine {
         private const val MIN_MERCHANT_LINE_LENGTH = 3
 
         private val UPI_ID_REGEX = Regex("[a-zA-Z0-9.\\-_]{2,}@[a-zA-Z]{2,}")
+
+        /** A upi:// deep link inside free text (stops at whitespace/quotes/brackets). */
+        val UPI_LINK_REGEX = Regex("upi://[^\\s<>\"')]+", RegexOption.IGNORE_CASE)
+
+        /**
+         * Payee keyword (case-insensitive) followed by 1–4 Capitalized words.
+         * The name itself is matched case-sensitively on purpose: requiring a
+         * capital letter keeps ordinary prose ("to your account") out.
+         */
+        private val MESSAGE_PAYEE_REGEX = Regex(
+            "\\b(?i:to|payee|merchant)\\b\\s*:?\\s+" +
+                "([A-Z][A-Za-z&'.]*(?:\\s+[A-Z][A-Za-z&'.]*){0,3})"
+        )
+
+        /** Capitalized words that follow "to"/"from" but are never a payee. */
+        private val NON_PAYEE_WORDS = setOf(
+            "upi", "rs", "rs.", "inr", "your", "you", "the", "this", "our", "my", "pay",
+            "account", "bank", "avoid", "continue", "receive", "claim", "get", "verify", "update"
+        )
     }
 }

@@ -88,8 +88,8 @@ class LocalThreatClassifier(private val context: Context) : ThreatClassifier {
             check(vocabulary.isNotEmpty()) { "empty vocabulary" }
             check(vocabulary.size == weightsList.size) { "vocabulary/weights size mismatch" }
 
-            val vocabIndex = HashMap<String, Int>(vocabulary.size)
-            vocabulary.forEachIndexed { i, token -> vocabIndex[token] = i }
+            // token → its column in the weight vector
+            val vocabIndex = vocabulary.withIndex().associate { (i, token) -> token to i }
             return Model(vocabIndex = vocabIndex, weights = weightsList.toDoubleArray(), bias = extractNumber(json, "bias"))
         }
 

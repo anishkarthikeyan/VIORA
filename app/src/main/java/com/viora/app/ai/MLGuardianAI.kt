@@ -6,6 +6,7 @@ import com.viora.app.ai.ml.ThreatClassifier
 import com.viora.app.ai.ml.ThreatPrediction
 import com.viora.app.domain.model.VioraContext
 import com.viora.app.domain.threat.RiskLevel
+import com.viora.app.domain.threat.RiskScoring
 import com.viora.app.domain.threat.ThreatAssessment
 import com.viora.app.domain.threat.ThreatSignal
 
@@ -68,17 +69,13 @@ class MLGuardianAI(
             emptyList()
         }
 
-        val totalScore = signals.sumOf { it.score }.coerceIn(0, 100)
-        val level = levelFor(totalScore)
+        val totalScore = RiskScoring.totalScore(signals)
+        val level = RiskScoring.levelFor(totalScore)
         return ThreatAssessment(
             score = totalScore,
             riskLevel = level,
             signals = signals,
-            explanation = if (signals.isEmpty()) {
-                "On-device language analysis found no scam-pattern signal."
-            } else {
-                "${level.name}: " + signals.joinToString(" ") { it.description }
-            },
+            explanation = RiskScoring.explanation(signals, level, whenEmpty = NO_SIGNAL),
             recommendedAction = if (signals.isEmpty()) "" else "Verify this message independently before acting."
         )
     }
@@ -110,16 +107,9 @@ class MLGuardianAI(
         score = 0,
         riskLevel = RiskLevel.SAFE,
         signals = emptyList(),
-        explanation = "On-device language analysis found no scam-pattern signal.",
+        explanation = NO_SIGNAL,
         recommendedAction = ""
     )
-
-    private fun levelFor(score: Int): RiskLevel = when {
-        score >= DANGEROUS_THRESHOLD -> RiskLevel.DANGEROUS
-        score >= SUSPICIOUS_THRESHOLD -> RiskLevel.SUSPICIOUS
-        score >= VERIFY_THRESHOLD -> RiskLevel.VERIFY
-        else -> RiskLevel.SAFE
-    }
 
     companion object {
         const val ML_SCAM_LANGUAGE_ID = "ML_SCAM_LANGUAGE"
@@ -145,11 +135,6 @@ class MLGuardianAI(
          */
         private const val SIGNAL_SCORE = 20
 
-        // Mirrors the same thresholds ThreatEngine/AccessibilityThreatAnalyzer/
-        // CompositeGuardianAI already use, so a standalone MLGuardianAI
-        // assessment classifies consistently with the rest of the system.
-        private const val VERIFY_THRESHOLD = 20
-        private const val SUSPICIOUS_THRESHOLD = 50
-        private const val DANGEROUS_THRESHOLD = 75
+        private const val NO_SIGNAL = "On-device language analysis found no scam-pattern signal."
     }
 }

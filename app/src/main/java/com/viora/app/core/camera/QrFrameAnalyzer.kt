@@ -28,7 +28,10 @@ class QrFrameAnalyzer(
     private var lastScanStartMs = 0L
     private var lastEmitMs = 0L
 
+    // kotlin.OptIn satisfies the compiler; androidx.annotation.OptIn satisfies Android lint
+    // (lint's UnsafeOptInUsageError ignores the Kotlin annotation for CameraX markers).
     @OptIn(ExperimentalGetImage::class)
+    @androidx.annotation.OptIn(markerClass = [ExperimentalGetImage::class])
     override fun analyze(imageProxy: ImageProxy, onDone: () -> Unit) {
         val mediaImage = imageProxy.image
         if (mediaImage == null) {

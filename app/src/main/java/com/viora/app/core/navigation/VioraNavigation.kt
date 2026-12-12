@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -31,6 +31,15 @@ import com.viora.app.presentation.scanner.ScannerViewModelFactory
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+/**
+ * The navigation graph: Home → Scanner / Link-Message / Result / History.
+ *
+ * Owns the one [ScannerViewModel] (scoped to the Activity) that every input
+ * path shares, so the Result screen always shows the assessment the last
+ * check produced. Also turns the Home "Screenshot" button into the system photo
+ * picker, and routes text/images shared from other apps ([sharedText],
+ * [sharedImage]) straight to analysis and then to the Result screen.
+ */
 @Composable
 fun VioraNavigation(
     sharedText: StateFlow<String?>? = null,
@@ -39,7 +48,9 @@ fun VioraNavigation(
 ) {
     // One analysis pipeline shared by Scanner and Result so "View Details" can read
     // the same ThreatAssessment that drove the overlay.
-    val activity = LocalContext.current as ComponentActivity
+    val activity = checkNotNull(LocalActivity.current as? ComponentActivity) {
+        "VioraNavigation must be hosted by a ComponentActivity"
+    }
     val scannerViewModel: ScannerViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = ScannerViewModelFactory(activity.applicationContext)

@@ -1,5 +1,6 @@
 package com.viora.app.presentation.scanner
 
+import com.viora.app.BuildConfig
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,12 @@ import com.viora.app.presentation.components.VioraRiskOverlay
 import com.viora.app.presentation.components.VioraSpacing
 import com.viora.app.presentation.scanner.components.VioraCameraPreview
 
+/**
+ * Live camera check. Asks for the camera permission, shows the preview, and
+ * feeds every frame to the QR decoder and OCR through [ScannerViewModel]. The
+ * risk overlay updates as soon as the QR payload and the visible text have
+ * been fused and analyzed. Raw QR/OCR debug panels appear in debug builds only.
+ */
 @Composable
 fun ScannerScreen(
     onBackClick: () -> Unit,
@@ -122,7 +129,8 @@ fun ScannerScreen(
                     fontSize = 13.sp
                 )
 
-                uiState.qrDetection?.let { detection ->
+                // Raw QR payload banner: debug builds only (never show raw payloads to users).
+                uiState.qrDetection?.takeIf { BuildConfig.DEBUG }?.let { detection ->
                     Spacer(modifier = Modifier.height(VioraSpacing.md))
                     QrDetectedDevBanner(detection = detection)
                 }
@@ -134,8 +142,8 @@ fun ScannerScreen(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 32.dp, start = 16.dp, end = 16.dp)
             ) {
-                // Development-only OCR output panel
-                uiState.ocrResult?.takeIf { !it.isEmpty }?.let { ocr ->
+                // Raw OCR text panel: debug builds only.
+                uiState.ocrResult?.takeIf { BuildConfig.DEBUG && !it.isEmpty }?.let { ocr ->
                     OcrDebugPanel(ocrResult = ocr)
                     Spacer(modifier = Modifier.height(8.dp))
                 }

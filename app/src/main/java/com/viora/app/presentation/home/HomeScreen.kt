@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,13 @@ import com.viora.app.presentation.components.VioraPrimaryCyan
 import com.viora.app.presentation.components.VioraRadius
 import com.viora.app.presentation.components.VioraSpacing
 
+/**
+ * Landing screen. Three manual checks (Scan Payment, Link / Message,
+ * Screenshot), the background-protection status card with its Enable link
+ * (opens Android's accessibility settings; Viora never enables itself), and a
+ * short "Recent checks" preview from real history ([HomeViewModel]).
+ * Pure UI: every action is a callback supplied by VioraNavigation.
+ */
 @Composable
 fun HomeScreen(
     onCheckWithVioraClick: () -> Unit,
@@ -148,10 +156,14 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(VioraRadius.sm)
+                    shape = RoundedCornerShape(VioraRadius.sm),
+                    // Default 24dp side padding wrapped "Link / Message" onto two
+                    // clipped lines on small (320dp-wide) screens.
+                    contentPadding = PaddingValues(horizontal = VioraSpacing.sm)
                 ) {
                     Text(
                         text = "Link / Message",
+                        maxLines = 1,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -163,10 +175,14 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(VioraRadius.sm)
+                    shape = RoundedCornerShape(VioraRadius.sm),
+                    // Default 24dp side padding wrapped "Link / Message" onto two
+                    // clipped lines on small (320dp-wide) screens.
+                    contentPadding = PaddingValues(horizontal = VioraSpacing.sm)
                 ) {
                     Text(
                         text = "Screenshot",
+                        maxLines = 1,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White

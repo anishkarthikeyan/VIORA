@@ -18,7 +18,7 @@ import org.junit.Test
  * AccessibilityThreatAnalyzer())` wiring ScannerViewModel/VioraAccessibilityService use
  * by default, fed contexts shaped exactly like what QR+OCR fusion or a text share would
  * actually produce. This is deterministic, repeatable, and adds no demo-only code path
- * to the app itself — see DEMO_SCRIPT.md for how to reproduce each scenario live.
+ * to the app itself — see README.md §8 (Demo scenarios) to reproduce each scenario live.
  */
 class DemoScenarioIntegrationTest {
 
