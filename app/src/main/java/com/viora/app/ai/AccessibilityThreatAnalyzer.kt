@@ -3,6 +3,7 @@ package com.viora.app.ai
 import com.viora.app.domain.model.VioraContext
 import com.viora.app.domain.perception.AccessibilitySnapshot
 import com.viora.app.domain.threat.RiskLevel
+import com.viora.app.domain.threat.RiskScoring
 import com.viora.app.domain.threat.ThreatAssessment
 import com.viora.app.domain.threat.ThreatSignal
 
@@ -14,6 +15,11 @@ import com.viora.app.domain.threat.ThreatSignal
  * interface reads its text from [VioraContext.extractedText]; the [analyze]
  * overloads taking an [AccessibilitySnapshot] or raw [String] remain for existing
  * callers (e.g. the accessibility service) and are unchanged.
+ *
+ * Functional shape: [RULES] is a table of (signal, predicate) pairs. Analysis
+ * normalizes the text once, keeps every signal whose predicate matches, and
+ * scores the result with the shared [RiskScoring] scale. Adding a rule = one
+ * new row in the table.
  */
 class AccessibilityThreatAnalyzer : GuardianAI {
 
@@ -27,43 +33,23 @@ class AccessibilityThreatAnalyzer : GuardianAI {
 
     fun analyze(text: String): ThreatAssessment {
         val normalized = text.lowercase().replace(WHITESPACE_REGEX, " ").trim()
-        val signals = buildList {
-            addIf(ACCOUNT_THREAT, normalized.containsAccountThreat())
-            addIf(URGENT_ACTION, normalized.containsUrgentAction())
-            addIf(CREDENTIAL_REQUEST, normalized.containsCredentialRequest())
-            addIf(OTP_REQUEST, normalized.containsOtpRequest())
-            addIf(PAYMENT_REQUEST, normalized.containsPaymentRequest())
-            addIf(FAKE_REWARD, normalized.containsFakeReward())
-            addIf(SUSPICIOUS_LINK, normalized.containsSuspiciousLink())
-        }
+        val signals = RULES
+            .filter { (_, matches) -> matches(normalized) }
+            .map { (signal, _) -> signal }
 
-        val score = signals.sumOf { it.score }.coerceIn(0, 100)
-        val level = when {
-            score >= DANGEROUS_THRESHOLD -> RiskLevel.DANGEROUS
-            score >= SUSPICIOUS_THRESHOLD -> RiskLevel.SUSPICIOUS
-            score >= VERIFY_THRESHOLD -> RiskLevel.VERIFY
-            else -> RiskLevel.SAFE
-        }
+        val score = RiskScoring.totalScore(signals)
+        val level = RiskScoring.levelFor(score)
 
         return ThreatAssessment(
             score = score,
             riskLevel = level,
             signals = signals,
-            explanation = explanation(signals, level),
+            explanation = RiskScoring.explanation(
+                signals, level, whenEmpty = "No high-confidence social-engineering pattern was detected."
+            ),
             recommendedAction = actionFor(level)
         )
     }
-
-    private fun MutableList<ThreatSignal>.addIf(signal: ThreatSignal, matched: Boolean) {
-        if (matched) add(signal)
-    }
-
-    private fun explanation(signals: List<ThreatSignal>, level: RiskLevel): String =
-        if (signals.isEmpty()) {
-            "No high-confidence social-engineering pattern was detected."
-        } else {
-            "${level.name}: " + signals.joinToString(" ") { it.description }
-        }
 
     private fun actionFor(level: RiskLevel) = when (level) {
         RiskLevel.SAFE -> "No action is required."
@@ -71,27 +57,6 @@ class AccessibilityThreatAnalyzer : GuardianAI {
         RiskLevel.SUSPICIOUS -> "Pause and verify before clicking, paying, or sharing information."
         RiskLevel.DANGEROUS -> "Stop immediately. Do not click, pay, or share credentials."
     }
-
-    private fun String.containsAccountThreat(): Boolean =
-        ACCOUNT_THREAT_REGEX.containsMatchIn(this)
-
-    private fun String.containsUrgentAction(): Boolean =
-        URGENT_ACTION_REGEX.containsMatchIn(this) && URGENT_CONTEXT_REGEX.containsMatchIn(this)
-
-    private fun String.containsCredentialRequest(): Boolean =
-        CREDENTIAL_REQUEST_REGEX.containsMatchIn(this)
-
-    private fun String.containsOtpRequest(): Boolean =
-        OTP_REQUEST_REGEX.containsMatchIn(this)
-
-    private fun String.containsPaymentRequest(): Boolean =
-        PAYMENT_REQUEST_REGEX.containsMatchIn(this)
-
-    private fun String.containsFakeReward(): Boolean =
-        REWARD_REGEX.containsMatchIn(this) && PAYMENT_OR_CLAIM_REGEX.containsMatchIn(this)
-
-    private fun String.containsSuspiciousLink(): Boolean =
-        LINK_REGEX.containsMatchIn(this) && LINK_CONTEXT_REGEX.containsMatchIn(this)
 
     companion object {
         private val ACCOUNT_THREAT = ThreatSignal(
@@ -137,10 +102,6 @@ class AccessibilityThreatAnalyzer : GuardianAI {
             description = "The message links an account action to an external link."
         )
 
-        private const val VERIFY_THRESHOLD = 20
-        private const val SUSPICIOUS_THRESHOLD = 50
-        private const val DANGEROUS_THRESHOLD = 75
-
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val ACCOUNT_THREAT_REGEX = Regex(
             "\\b(account|profile|wallet|kyc)\\b.{0,45}\\b(blocked|suspended|disabled|locked|deactivated|terminated)\\b"
@@ -167,6 +128,26 @@ class AccessibilityThreatAnalyzer : GuardianAI {
         private val LINK_REGEX = Regex("(?:https?://|www\\.|\\blink\\b)")
         private val LINK_CONTEXT_REGEX = Regex(
             "\\b(verify|confirm|update|unlock|secure|account|kyc|login)\\b"
+        )
+
+        /** Builds a predicate that is true when every regex matches somewhere in the text. */
+        private fun allOf(vararg patterns: Regex): (String) -> Boolean =
+            { text -> patterns.all { it.containsMatchIn(text) } }
+
+        /**
+         * The rule table, in display order. Each row: the signal to raise, and
+         * the predicate (over lower-cased, whitespace-collapsed text) that raises it.
+         * Some rules need TWO patterns so a common word alone ("urgent", "link",
+         * "reward") never fires without the scam context around it.
+         */
+        private val RULES: List<Pair<ThreatSignal, (String) -> Boolean>> = listOf(
+            ACCOUNT_THREAT to allOf(ACCOUNT_THREAT_REGEX),
+            URGENT_ACTION to allOf(URGENT_ACTION_REGEX, URGENT_CONTEXT_REGEX),
+            CREDENTIAL_REQUEST to allOf(CREDENTIAL_REQUEST_REGEX),
+            OTP_REQUEST to allOf(OTP_REQUEST_REGEX),
+            PAYMENT_REQUEST to allOf(PAYMENT_REQUEST_REGEX),
+            FAKE_REWARD to allOf(REWARD_REGEX, PAYMENT_OR_CLAIM_REGEX),
+            SUSPICIOUS_LINK to allOf(LINK_REGEX, LINK_CONTEXT_REGEX)
         )
     }
 }

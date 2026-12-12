@@ -5,7 +5,12 @@ import androidx.room.Insert
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-/** Minimum DAO surface the current History feature needs. */
+/**
+ * Room data-access object for the `threat_history` table. Room generates the
+ * implementation at build time (KSP). Only the three queries the app uses exist:
+ * insert one check, stream all checks newest-first, and load one by id.
+ * The repository layer (ThreatHistoryRepositoryImpl) is the only caller.
+ */
 @Dao
 interface ThreatHistoryDao {
 

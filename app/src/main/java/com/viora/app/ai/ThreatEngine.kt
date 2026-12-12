@@ -1,7 +1,9 @@
 package com.viora.app.ai
 
+import com.viora.app.domain.model.InputType
 import com.viora.app.domain.model.VioraContext
 import com.viora.app.domain.threat.RiskLevel
+import com.viora.app.domain.threat.RiskScoring
 import com.viora.app.domain.threat.ThreatAssessment
 import com.viora.app.domain.threat.ThreatSignal
 
@@ -14,13 +16,18 @@ import com.viora.app.domain.threat.ThreatSignal
  *  1. AMOUNT_MISMATCH        — the amount shown on screen differs from the payment payload.
  *  2. MERCHANT_MISMATCH      — the visible merchant name does not match the payload's pn.
  *  3. RECIPIENT_ID_MISMATCH  — the visible UPI ID does not match the payload's pa
- *     (Screenshot input only — see ContextFusionEngine.visibleUpiId).
+ *     (filled from OCR scene text or from a message's text — see ContextFusionEngine).
  *  4. UNKNOWN_RECIPIENT — a payment is requested but the recipient identity cannot
  *     be verified. IMPORTANT: an unknown UPI ID is NOT fraud by itself; this signal
  *     only asks the user to verify, it never claims a scam.
  *
  * Conservative by design: every signal carries its own reason string so the UI can
  * show WHY each point was added. No AI, no network, fully reproducible.
+ *
+ * Functional shape: each rule is a pure function `(VioraContext) -> ThreatSignal?`
+ * that returns a signal or null. [analyze] maps the context over [rules] and keeps
+ * the non-null results; adding a rule means writing one function and listing it.
+ * Rules never see each other's output, so their order never changes the result.
  */
 class ThreatEngine : GuardianAI {
 
@@ -28,24 +35,27 @@ class ThreatEngine : GuardianAI {
         context: VioraContext,
         assessment: ThreatAssessment
     ): ThreatAssessment {
-        val signals = mutableListOf<ThreatSignal>()
-
-        checkAmountMismatch(context, signals)
-        checkMerchantMismatch(context, signals)
-        checkRecipientIdMismatch(context, signals)
-        checkUnknownRecipient(context, signals)
-
-        val totalScore = signals.sumOf { it.score }.coerceIn(0, 100)
-        val level = levelFor(totalScore)
+        val signals = rules.mapNotNull { rule -> rule(context) }
+        val totalScore = RiskScoring.totalScore(signals)
+        val level = RiskScoring.levelFor(totalScore)
 
         return ThreatAssessment(
+            // A small non-zero base so a clean result still reads as "checked", not "unknown".
             score = if (signals.isEmpty()) SAFE_BASE_SCORE else totalScore,
             riskLevel = level,
             signals = signals,
-            explanation = explanation(signals, level),
+            explanation = RiskScoring.explanation(signals, level, whenEmpty = ALL_CHECKS_PASSED),
             recommendedAction = recommendedAction(level)
         )
     }
+
+    /** Every rule this engine applies, in display order. */
+    private val rules: List<(VioraContext) -> ThreatSignal?> = listOf(
+        ::amountMismatch,
+        ::merchantMismatch,
+        ::recipientIdMismatch,
+        ::unknownRecipient
+    )
 
     // ------------------------------------------------------------- Signals
 
@@ -53,20 +63,19 @@ class ThreatEngine : GuardianAI {
      * Screen shows one amount, payload requests another (e.g. menu ₹850 vs
      * upi://pay?...&am=5000). Strong tampering indicator.
      */
-    private fun checkAmountMismatch(context: VioraContext, signals: MutableList<ThreatSignal>) {
-        val displayed = context.displayedAmount?.let { parseAmount(it) }
-        val requested = context.amount?.let { parseAmount(it) }
+    private fun amountMismatch(context: VioraContext): ThreatSignal? {
+        val displayed = context.displayedAmount?.let(::parseAmount) ?: return null
+        val requested = context.amount?.let(::parseAmount) ?: return null
+        if (displayed == requested) return null
 
-        if (displayed != null && requested != null && displayed != requested) {
-            signals += ThreatSignal(
-                id = "AMOUNT_MISMATCH",
-                score = 35,
-                severity = RiskLevel.SUSPICIOUS,
-                description =
-                    "Amount mismatch: screen shows ${context.displayedAmount} but the " +
-                        "payment payload requests ${context.amount}."
-            )
-        }
+        return ThreatSignal(
+            id = "AMOUNT_MISMATCH",
+            score = 35,
+            severity = RiskLevel.SUSPICIOUS,
+            description =
+                "Amount mismatch: ${shownBy(context, "screen shows")} ${context.displayedAmount} but the " +
+                "payment payload requests ${context.amount}."
+        )
     }
 
     /**
@@ -74,20 +83,19 @@ class ThreatEngine : GuardianAI {
      * handle. Compared conservatively: only flagged when the two names share no
      * significant word at all.
      */
-    private fun checkMerchantMismatch(context: VioraContext, signals: MutableList<ThreatSignal>) {
-        val visible = context.visibleMerchant
-        val claimed = context.merchantName
+    private fun merchantMismatch(context: VioraContext): ThreatSignal? {
+        val visible = context.visibleMerchant ?: return null
+        val claimed = context.merchantName ?: return null
+        if (namesRelate(visible, claimed)) return null
 
-        if (visible != null && claimed != null && !namesRelate(visible, claimed)) {
-            signals += ThreatSignal(
-                id = "MERCHANT_MISMATCH",
-                score = 25,
-                severity = RiskLevel.SUSPICIOUS,
-                description =
-                    "Merchant name mismatch: scene shows \"$visible\" but the payment " +
-                        "payload claims \"$claimed\"."
-            )
-        }
+        return ThreatSignal(
+            id = "MERCHANT_MISMATCH",
+            score = 25,
+            severity = RiskLevel.SUSPICIOUS,
+            description =
+                "Merchant name mismatch: ${shownBy(context, "scene shows")} \"$visible\" but the payment " +
+                "payload claims \"$claimed\"."
+        )
     }
 
     /**
@@ -95,25 +103,23 @@ class ThreatEngine : GuardianAI {
      * Unlike a merchant NAME (fuzzy/organizational, compared via [namesRelate]),
      * a UPI ID is an exact routing identifier — money literally goes wherever it
      * points — so an exact-string mismatch here is meaningful on its own,
-     * independent of whether the merchant name also matches. Screenshot input is
-     * the primary source for this: [context.visibleUpiId] is OCR-only (see
-     * ContextFusionEngine), so this signal is inert for inputs that never
-     * observe a visible UPI ID (e.g. plain shared text).
+     * independent of whether the merchant name also matches. [VioraContext.visibleUpiId]
+     * comes from OCR (camera/screenshot) or from a message's text (see
+     * ContextFusionEngine); inputs that never show a UPI ID cannot trigger this.
      */
-    private fun checkRecipientIdMismatch(context: VioraContext, signals: MutableList<ThreatSignal>) {
-        val visible = context.visibleUpiId
-        val claimed = context.upiId
+    private fun recipientIdMismatch(context: VioraContext): ThreatSignal? {
+        val visible = context.visibleUpiId ?: return null
+        val claimed = context.upiId ?: return null
+        if (visible.equals(claimed, ignoreCase = true)) return null
 
-        if (visible != null && claimed != null && !visible.equals(claimed, ignoreCase = true)) {
-            signals += ThreatSignal(
-                id = "RECIPIENT_ID_MISMATCH",
-                score = 25,
-                severity = RiskLevel.SUSPICIOUS,
-                description =
-                    "Recipient identifier mismatch: scene shows UPI ID \"$visible\" but the " +
-                        "payment payload uses \"$claimed\"."
-            )
-        }
+        return ThreatSignal(
+            id = "RECIPIENT_ID_MISMATCH",
+            score = 25,
+            severity = RiskLevel.SUSPICIOUS,
+            description =
+                "Recipient identifier mismatch: ${shownBy(context, "scene shows")} UPI ID \"$visible\" but the " +
+                "payment payload uses \"$claimed\"."
+        )
     }
 
     /**
@@ -121,25 +127,32 @@ class ThreatEngine : GuardianAI {
      * low-scored: an unknown recipient is common in legitimate person-to-person
      * payments and must not be treated as fraud on its own.
      */
-    private fun checkUnknownRecipient(context: VioraContext, signals: MutableList<ThreatSignal>) {
+    private fun unknownRecipient(context: VioraContext): ThreatSignal? {
         val paymentRequested = context.amount != null || context.upiId != null
         val merchantKnown = !context.merchantName.isNullOrBlank()
+        if (!paymentRequested || merchantKnown) return null
 
-        if (paymentRequested && !merchantKnown) {
-            signals += ThreatSignal(
-                id = "UNKNOWN_RECIPIENT",
-                // Exactly one step above SAFE: enough to ask for verification,
-                // never enough alone to reach SUSPICIOUS.
-                score = 20,
-                severity = RiskLevel.VERIFY,
-                description =
-                    "Recipient identity could not be verified${describeHandle(context)}. " +
-                        "This alone does not indicate fraud — verify before paying."
-            )
-        }
+        return ThreatSignal(
+            id = "UNKNOWN_RECIPIENT",
+            // Exactly one step above SAFE: enough to ask for verification,
+            // never enough alone to reach SUSPICIOUS.
+            score = 20,
+            severity = RiskLevel.VERIFY,
+            description =
+                "Recipient identity could not be verified${describeHandle(context)}. " +
+                "This alone does not indicate fraud — verify before paying."
+        )
     }
 
     // -------------------------------------------------------------- Helpers
+
+    /**
+     * Names where the "visible" side came from, so the explanation reads
+     * correctly: for a shared message the claim is what the MESSAGE says,
+     * not what a screen shows.
+     */
+    private fun shownBy(context: VioraContext, default: String): String =
+        if (context.inputType == InputType.MESSAGE) "the message says" else default
 
     private fun describeHandle(context: VioraContext): String {
         val upiId = context.upiId ?: return "."
@@ -178,20 +191,6 @@ class ThreatEngine : GuardianAI {
             .split(NON_LETTER_REGEX)
             .filter { it.length >= MIN_TOKEN_LENGTH && it !in NOISE_WORDS }
 
-    private fun levelFor(score: Int): RiskLevel = when {
-        score >= DANGEROUS_THRESHOLD -> RiskLevel.DANGEROUS
-        score >= SUSPICIOUS_THRESHOLD -> RiskLevel.SUSPICIOUS
-        score >= VERIFY_THRESHOLD -> RiskLevel.VERIFY
-        else -> RiskLevel.SAFE
-    }
-
-    private fun explanation(signals: List<ThreatSignal>, level: RiskLevel): String =
-        if (signals.isEmpty()) {
-            "All deterministic checks passed: amounts match, merchant identity is consistent."
-        } else {
-            "${level.name}: " + signals.joinToString(" ") { it.description }
-        }
-
     private fun recommendedAction(level: RiskLevel): String = when (level) {
         RiskLevel.SAFE -> "No issues detected. Proceed as usual."
         RiskLevel.VERIFY -> "Verify the recipient and amount with the payee before authorizing."
@@ -201,10 +200,8 @@ class ThreatEngine : GuardianAI {
 
     companion object {
         private const val SAFE_BASE_SCORE = 5
-
-        private const val VERIFY_THRESHOLD = 20
-        private const val SUSPICIOUS_THRESHOLD = 50
-        private const val DANGEROUS_THRESHOLD = 75
+        private const val ALL_CHECKS_PASSED =
+            "All deterministic checks passed: amounts match, merchant identity is consistent."
 
         private const val MIN_OPAQUE_HANDLE_LENGTH = 8
         private const val MIN_TOKEN_LENGTH = 3

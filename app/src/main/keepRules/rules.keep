@@ -1,12 +1,10 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+# R8 keep rules for Viora's release build (AGP merges every file in src/main/keepRules).
 #
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
-
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# ML Kit discovers its components by reflection: Firebase's ComponentDiscovery
+# reads registrar class names from the manifest and calls their no-arg
+# constructors. R8 cannot see those calls, so without these rules it removes the
+# constructors and the release app crashes at launch with
+#   NoSuchMethodException: com.google.mlkit...Registrar.<init> []
+# (found 2026-12-12 on an Android 10 emulator; see README development log).
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+-keep class com.google.mlkit.**.*Registrar { <init>(); }

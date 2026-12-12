@@ -34,6 +34,12 @@ import java.util.Date
 import java.util.Locale
 
 /** Real Room-backed security-check history (Phase 3 data, Phase 6 presentation). */
+/**
+ * Lists past checks, newest first, from the Room-backed history
+ * ([HistoryViewModel.history]). Each card shows the risk level, payee/amount
+ * when known, the main signal and the time. Shows an empty state when there is
+ * no history yet. Read-only: nothing here changes stored data.
+ */
 @Composable
 fun HistoryScreen(
     history: List<ThreatHistoryRecord> = emptyList(),

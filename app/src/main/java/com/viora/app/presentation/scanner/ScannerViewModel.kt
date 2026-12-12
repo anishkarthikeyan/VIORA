@@ -70,7 +70,7 @@ class ScannerViewModel(
     private val guardianAI: GuardianAI = CompositeGuardianAI(ThreatEngine(), AccessibilityThreatAnalyzer()),
     private val upiParser: UpiParser = UpiParser(),
     private val fusionEngine: ContextFusionEngine = ContextFusionEngine(),
-    private val shareProcessor: ShareInputProcessor = ShareInputProcessor(upiParser),
+    private val shareProcessor: ShareInputProcessor = ShareInputProcessor(upiParser, fusionEngine),
     private val sharedImageProcessor: SharedImageProcessor = SharedImageProcessor(),
     /** Persists completed assessments for the History feature. Safe no-op by default
      *  (e.g. tests/previews with no Context to open Room) — real wiring is supplied

@@ -1,5 +1,6 @@
 package com.viora.app.core.overlay
 
+import com.viora.app.domain.threat.RiskLevel
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -9,6 +10,14 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
+/**
+ * The warning card drawn over other apps by [VioraOverlayService]: title,
+ * explanation, a colour accent for the [RiskLevel], and two buttons
+ * (View Details opens Viora, Dismiss closes the card).
+ *
+ * Built with plain Android Views, not Compose, because it lives in a
+ * WindowManager overlay window outside any Activity.
+ */
 class VioraWarningOverlayView(
     context: Context,
     warning: VioraWarning,
@@ -62,10 +71,10 @@ class VioraWarningOverlayView(
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun riskColor(level: VioraRiskLevel) = when (level) {
-        VioraRiskLevel.SAFE -> Color.rgb(0, 230, 118)
-        VioraRiskLevel.VERIFY -> Color.rgb(255, 214, 0)
-        VioraRiskLevel.SUSPICIOUS -> Color.rgb(255, 145, 0)
-        VioraRiskLevel.DANGEROUS -> Color.rgb(255, 23, 68)
+    private fun riskColor(level: RiskLevel) = when (level) {
+        RiskLevel.SAFE -> Color.rgb(0, 230, 118)
+        RiskLevel.VERIFY -> Color.rgb(255, 214, 0)
+        RiskLevel.SUSPICIOUS -> Color.rgb(255, 145, 0)
+        RiskLevel.DANGEROUS -> Color.rgb(255, 23, 68)
     }
 }

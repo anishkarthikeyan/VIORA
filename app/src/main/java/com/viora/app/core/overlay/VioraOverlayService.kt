@@ -13,7 +13,20 @@ import android.view.WindowManager
 import android.widget.TextView
 import com.viora.app.BuildConfig
 import com.viora.app.MainActivity
+import com.viora.app.domain.threat.RiskLevel
 
+/**
+ * Draws Viora's system-level UI over other apps (needs the user-granted
+ * "Display over other apps" permission, SYSTEM_ALERT_WINDOW):
+ *
+ *  - a small "Viora" indicator chip while protection is running (tap = open Viora);
+ *  - a warning card ([VioraWarningOverlayView]) when [VioraAccessibilityService]
+ *    finds a risky screen. The card has View Details (opens Viora) and Dismiss.
+ *
+ * Other components never touch the window manager directly: they call the
+ * static [showWarning] helper, which delivers the warning as an Intent.
+ * Viora only WARNS here; it cannot block or cancel a payment in another app.
+ */
 class VioraOverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
@@ -32,12 +45,15 @@ class VioraOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_SHOW_TEST_WARNING -> showSuspiciousWarning()
+            // Debug-only hook for checking the overlay layout without a real threat
+            // (the service is not exported, so only Viora itself can send this).
+            // Ignored in release builds so users can never see a canned warning.
+            ACTION_SHOW_TEST_WARNING -> if (BuildConfig.DEBUG) showTestWarning()
             ACTION_SHOW_WARNING -> {
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: return START_STICKY
                 val explanation = intent.getStringExtra(EXTRA_EXPLANATION) ?: return START_STICKY
                 val riskName = intent.getStringExtra(EXTRA_RISK_LEVEL) ?: return START_STICKY
-                val riskLevel = runCatching { VioraRiskLevel.valueOf(riskName) }.getOrNull()
+                val riskLevel = runCatching { RiskLevel.valueOf(riskName) }.getOrNull()
                     ?: return START_STICKY
                 showWarning(VioraWarning(title, explanation, riskLevel))
             }
@@ -45,12 +61,13 @@ class VioraOverlayService : Service() {
         return START_STICKY
     }
 
-    fun showSuspiciousWarning() {
+    /** Canned sample warning for manual overlay testing (debug builds only). */
+    private fun showTestWarning() {
         showWarning(
             VioraWarning(
-                title = "Potential Scam",
-                explanation = "This message contains signs of financial or social engineering.",
-                riskLevel = VioraRiskLevel.SUSPICIOUS
+                title = "Test warning",
+                explanation = "Debug-build sample overlay. Real warnings come from VioraAccessibilityService.",
+                riskLevel = RiskLevel.SUSPICIOUS
             )
         )
     }
@@ -89,7 +106,7 @@ class VioraOverlayService : Service() {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(Color.rgb(0, 145, 160))
-            setOnClickListener { showSuspiciousWarning() }
+            setOnClickListener { openApp() }
         }
         indicator = view
         windowManager.addView(view, indicatorLayoutParams())

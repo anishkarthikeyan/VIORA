@@ -53,29 +53,26 @@ class UpiParser {
     }
 
     private fun parseUpi(raw: String): UpiParseResult {
-        val params = mutableMapOf<String, String>()
-
-        val queryStart = raw.indexOf('?')
-        if (queryStart >= 0) {
-            val query = raw.substring(queryStart + 1)
-            for (pair in query.split('&')) {
-                if (pair.isEmpty()) continue
-
-                val eq = pair.indexOf('=')
-                val key = if (eq >= 0) pair.substring(0, eq) else pair
-                val encodedValue = if (eq >= 0) pair.substring(eq + 1) else ""
-
-                val decodedValue = try {
-                    decode(encodedValue)
-                } catch (e: IllegalArgumentException) {
-                    return UpiParseResult.MalformedUpi(
-                        rawContent = raw,
-                        reason = "Invalid URL encoding in parameter '$key'"
-                    )
-                }
-                params[key.trim().lowercase()] = decodedValue
+        // "pa=x%40y&pn=Shop" → [("pa", Result("x@y")), ("pn", Result("Shop"))]
+        val decodedPairs = raw.substringAfter('?', missingDelimiterValue = "")
+            .split('&')
+            .filter { it.isNotEmpty() }
+            .map { pair ->
+                val key = pair.substringBefore('=')
+                key to runCatching { decode(pair.substringAfter('=', missingDelimiterValue = "")) }
             }
+
+        // One badly encoded parameter makes the whole URI untrustworthy.
+        decodedPairs.firstOrNull { (_, value) -> value.isFailure }?.let { (key, _) ->
+            return UpiParseResult.MalformedUpi(
+                rawContent = raw,
+                reason = "Invalid URL encoding in parameter '$key'"
+            )
         }
+
+        // Keys are case-insensitive; a repeated key keeps its LAST value (URI convention).
+        val params: Map<String, String> =
+            decodedPairs.associate { (key, value) -> key.trim().lowercase() to value.getOrThrow() }
 
         // Missing amount / merchant / currency / note are all acceptable:
         // every field in VioraContext except the identifiers is optional.
@@ -100,9 +97,11 @@ class UpiParser {
     /**
      * Percent-decoding per application/x-www-form-urlencoded rules.
      * '+' decodes to a space, which matches how UPI apps encode merchant names.
+     * Uses the (String, String) overload: the (String, Charset) one is API 33+
+     * and crashed with NoSuchMethodError on Android 10–12 (minSdk is 29).
      */
     private fun decode(value: String): String =
-        URLDecoder.decode(value.replace(ENCODED_PLUS, "%20"), Charsets.UTF_8)
+        URLDecoder.decode(value.replace(ENCODED_PLUS, "%20"), "UTF-8")
 
     companion object {
         private const val UPI_SCHEME = "upi://"
